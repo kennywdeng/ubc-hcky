@@ -1,0 +1,906 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UBC Hockey · Player Stats</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+:root {
+  color-scheme: light;
+  --page: #f4f5f7;
+  --surface: #ffffff;
+  --ink: #191919;
+  --ink-2: #666666;
+  --grid: #e7e7e7;
+  --axis: #c2c2c2;
+  --border: rgba(11,11,11,0.10);
+  --brand: #002145;          /* UBC navy */
+  --brand-ink: #ffffff;
+  --accent: #f2a900;         /* UBC gold, chrome only */
+  --series-1: #257de0;
+  --ref: #8a8a8a;
+  --good: #006c10;
+  --bad: #b42828;
+  --hover: rgba(37,125,224,0.08);
+  --sel: rgba(37,125,224,0.14);
+  --d-hd: #1757ac; --d-md: #338ced; --d-ld: #84b9f3;
+  --shadow: 0 1px 2px rgba(0,0,0,0.04);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --page: #0b0b0b;
+    --surface: #191919;
+    --ink: #efefef;
+    --ink-2: #9c9c9c;
+    --grid: #303030;
+    --axis: #474747;
+    --border: rgba(255,255,255,0.10);
+    --brand: #0d2a4d;
+    --series-1: #338ced;
+    --ref: #8c8c8c;
+    --good: #53c556;
+    --bad: #f07070;
+    --hover: rgba(51,140,237,0.12);
+    --sel: rgba(51,140,237,0.2);
+    --d-hd: #9dc8f7; --d-md: #519ced; --d-ld: #1b64be;
+    --shadow: none;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  background: var(--page); color: var(--ink); font-size: 15px; line-height: 1.45;
+}
+button, input, select { font: inherit; color: inherit; }
+.hidden { display: none !important; }
+.muted { color: var(--ink-2); }
+.small { font-size: 13px; }
+
+/* top bar */
+.topbar {
+  background: var(--brand); color: var(--brand-ink);
+  display: flex; align-items: center; gap: 16px; padding: 10px 20px;
+  border-bottom: 3px solid var(--accent);
+}
+.brand { font-weight: 700; letter-spacing: 0.01em; display: flex; align-items: center; gap: 10px; }
+.brand .puck { width: 22px; height: 22px; border-radius: 50%; background: var(--accent); display: inline-block; box-shadow: inset 0 -5px 0 rgba(0,0,0,0.25); }
+.topbar .spacer { flex: 1; }
+.topbar select, .topbar .btn-ghost {
+  background: rgba(255,255,255,0.10); border: 1px solid rgba(255,255,255,0.25); color: #fff;
+  border-radius: 8px; padding: 6px 10px; cursor: pointer;
+}
+.topbar select option { color: #191919; }
+.tabs { display: flex; gap: 4px; }
+.tabs button { background: transparent; border: 0; color: rgba(255,255,255,0.75); padding: 6px 12px; border-radius: 8px; cursor: pointer; }
+.tabs button.on { background: rgba(255,255,255,0.15); color: #fff; font-weight: 600; }
+
+main { max-width: 1180px; margin: 0 auto; padding: 24px 20px 64px; }
+.card {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+  padding: 20px; box-shadow: var(--shadow);
+}
+.section { margin-top: 28px; }
+.section h2 { font-size: 17px; margin: 0 0 4px; }
+.section .lede { margin: 0 0 14px; color: var(--ink-2); font-size: 14px; }
+
+/* login */
+.login-wrap { min-height: calc(100vh - 60px); display: grid; place-items: center; padding: 24px; }
+.login { width: 100%; max-width: 380px; }
+.login h1 { font-size: 22px; margin: 0 0 4px; }
+.field { display: grid; gap: 6px; margin-top: 14px; }
+.field input {
+  padding: 10px 12px; border-radius: 8px; border: 1px solid var(--axis); background: var(--surface);
+}
+.btn {
+  margin-top: 18px; width: 100%; padding: 11px; border-radius: 8px; border: 0; cursor: pointer;
+  background: var(--brand); color: #fff; font-weight: 600;
+}
+.btn:disabled { opacity: 0.6; cursor: default; }
+.error { color: var(--bad); font-size: 14px; margin-top: 10px; min-height: 1em; }
+
+/* player header */
+.phead { display: flex; align-items: flex-end; gap: 18px; flex-wrap: wrap; }
+.jersey {
+  width: 64px; height: 64px; border-radius: 14px; background: var(--brand); color: #fff;
+  display: grid; place-items: center; font-size: 26px; font-weight: 700; border-bottom: 4px solid var(--accent);
+}
+.phead h1 { margin: 0; font-size: 28px; line-height: 1.1; }
+.phead .meta { color: var(--ink-2); margin-top: 4px; }
+
+/* filter chips */
+.filters { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 20px; align-items: center; }
+.filters .lab { color: var(--ink-2); font-size: 13px; margin-right: 4px; }
+.chip {
+  border: 1px solid var(--border); background: var(--surface); border-radius: 999px;
+  padding: 6px 12px; cursor: pointer; font-size: 14px; white-space: nowrap;
+}
+.chip:hover { background: var(--hover); }
+.chip.on { background: var(--series-1); border-color: var(--series-1); color: #fff; font-weight: 600; }
+
+/* stat tiles */
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+.tile { padding: 16px; }
+.tile .label { font-size: 13px; color: var(--ink-2); display: flex; justify-content: space-between; gap: 6px; }
+.tile .value { font-size: 30px; font-weight: 600; margin-top: 4px; line-height: 1.15; }
+.tile .sub { font-size: 13px; color: var(--ink-2); margin-top: 2px; }
+.tile .cmp { font-size: 13px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--grid); }
+.up { color: var(--good); font-weight: 600; }
+.down { color: var(--bad); font-weight: 600; }
+.flat { color: var(--ink-2); font-weight: 600; }
+.info {
+  width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--axis); color: var(--ink-2);
+  font-size: 11px; display: inline-grid; place-items: center; cursor: help; flex: none; background: none; padding: 0;
+}
+
+/* chart */
+.chart-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.legend { display: flex; gap: 16px; font-size: 13px; color: var(--ink-2); align-items: center; flex-wrap: wrap; }
+.legend .sw { display: inline-block; width: 18px; height: 0; border-top: 2px solid; vertical-align: middle; margin-right: 6px; }
+.legend .sq { display: inline-block; width: 10px; height: 10px; border-radius: 2px; vertical-align: middle; margin-right: 6px; }
+.chartbox { position: relative; margin-top: 10px; }
+.chartbox svg { display: block; width: 100%; overflow: visible; }
+.chartbox text { fill: var(--ink-2); font-size: 12px; font-variant-numeric: tabular-nums; }
+.tooltip {
+  position: absolute; pointer-events: none; background: var(--surface); color: var(--ink);
+  border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 13px;
+  box-shadow: 0 4px 14px rgba(0,0,0,0.12); min-width: 150px; z-index: 5; white-space: nowrap;
+}
+.tooltip .t { font-weight: 600; margin-bottom: 4px; }
+.tooltip .r { display: flex; justify-content: space-between; gap: 14px; font-variant-numeric: tabular-nums; }
+
+/* tables */
+.tablewrap { overflow-x: auto; margin: 0 -20px; padding: 0 20px; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { padding: 9px 10px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--grid); }
+th { font-size: 12px; color: var(--ink-2); font-weight: 600; position: sticky; top: 0; background: var(--surface); }
+th:first-child, td:first-child, th.l, td.l { text-align: left; }
+td { font-variant-numeric: tabular-nums; }
+tbody tr { cursor: pointer; }
+tbody tr:hover { background: var(--hover); }
+tbody tr.sel { background: var(--sel); }
+th.sortable { cursor: pointer; user-select: none; }
+th.sortable:hover { color: var(--ink); }
+th .arr { font-size: 10px; margin-left: 2px; }
+
+/* breakdown */
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+@media (max-width: 860px) { .two { grid-template-columns: 1fr; } }
+.cat-list { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+.bars { display: grid; gap: 8px; }
+.bar-row { display: grid; grid-template-columns: minmax(120px, 42%) 1fr 44px; gap: 10px; align-items: center; font-size: 14px; }
+.bar-row .bl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar-track { height: 14px; display: flex; gap: 2px; }
+.bar-seg { height: 14px; }
+.bar-seg:last-child { border-radius: 0 4px 4px 0; }
+.bar-row .bv { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+.bar-row:hover .bl { color: var(--series-1); }
+.empty { color: var(--ink-2); font-size: 14px; padding: 20px 0; text-align: center; }
+
+details.glossary summary { cursor: pointer; font-weight: 600; }
+details.glossary dl { display: grid; grid-template-columns: max-content 1fr; gap: 8px 18px; margin: 14px 0 0; font-size: 14px; }
+details.glossary dt { font-weight: 600; }
+details.glossary dd { margin: 0; color: var(--ink-2); }
+@media (max-width: 600px) { details.glossary dl { grid-template-columns: 1fr; } details.glossary dd { margin-bottom: 8px; } }
+
+.banner { background: var(--hover); border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px; font-size: 14px; margin-bottom: 18px; }
+.loading { text-align: center; padding: 80px 0; color: var(--ink-2); }
+
+dialog { border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--ink); padding: 22px; width: min(360px, 92vw); }
+dialog::backdrop { background: rgba(0,0,0,0.4); }
+dialog h3 { margin: 0 0 4px; }
+.row-btns { display: flex; gap: 8px; margin-top: 18px; }
+.row-btns button { flex: 1; margin: 0; }
+.btn-2 { padding: 11px; border-radius: 8px; border: 1px solid var(--axis); background: transparent; cursor: pointer; }
+
+@media (max-width: 640px) {
+  main { padding: 16px 12px 48px; }
+  .card { padding: 16px; }
+  .tablewrap { margin: 0 -16px; padding: 0 16px; }
+  .topbar { flex-wrap: wrap; padding: 10px 12px; gap: 10px; }
+  .phead h1 { font-size: 24px; }
+  .tile .value { font-size: 26px; }
+  .tiles { grid-template-columns: 1fr 1fr; gap: 8px; }
+  .tile { padding: 12px; }
+  .bar-row { grid-template-columns: 1fr 40px; gap: 2px 10px; }
+  .bar-row .bl { grid-column: 1 / -1; white-space: normal; }
+}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand"><span class="puck" aria-hidden="true"></span>UBC Hockey · Player Stats</div>
+  <nav class="tabs hidden" id="staffTabs">
+    <button data-view="player" class="on">Player</button>
+    <button data-view="team">Team</button>
+  </nav>
+  <div class="spacer"></div>
+  <select id="playerPick" class="hidden" aria-label="Choose player"></select>
+  <button class="btn-ghost hidden" id="pwBtn">Change password</button>
+  <button class="btn-ghost hidden" id="signOut">Sign out</button>
+</header>
+
+<!-- LOGIN -->
+<div id="loginView" class="login-wrap hidden">
+  <form class="card login" id="loginForm">
+    <h1>Sign in</h1>
+    <div class="muted small">Use the login name and password your coach gave you. Your login name is your last name followed by a number.</div>
+    <label class="field">Login name<input type="text" id="email" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="e.g. doust8" required></label>
+    <label class="field">Password<input type="password" id="password" autocomplete="current-password" required></label>
+    <button class="btn" type="submit" id="loginBtn">Sign in</button>
+    <div class="error" id="loginErr" role="alert"></div>
+    <div class="muted small" style="margin-top:8px">Forgot your password? Ask a coach to reset it.</div>
+  </form>
+</div>
+
+<main id="app" class="hidden"></main>
+<div id="loading" class="loading">Loading…</div>
+
+<dialog id="pwDialog">
+  <form id="pwForm">
+    <h3>Change password</h3>
+    <div class="muted small">At least 8 characters.</div>
+    <label class="field">New password<input type="password" id="pw1" minlength="8" autocomplete="new-password" required></label>
+    <label class="field">Confirm<input type="password" id="pw2" minlength="8" autocomplete="new-password" required></label>
+    <div class="error" id="pwErr"></div>
+    <div class="row-btns">
+      <button type="button" class="btn-2" id="pwCancel">Cancel</button>
+      <button type="submit" class="btn">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+/* =====================================================================
+   CONFIG: your Supabase project. The publishable key is meant to be
+   public; your row-level security decides what each person can read.
+   ===================================================================== */
+const SUPABASE_URL = "https://qztiofrzffamshvaznkn.supabase.co";
+const SUPABASE_KEY = "sb_publishable_E1bE9xMhOZGb1giF_0T1HA_YLluHrdh";
+
+// Players log in with a login name: last name + player id (e.g. "doust8").
+// Supabase needs an email behind every account, so "Sadhra-Kang13" becomes
+// "sadhrakang13@ubchockey.example.com".
+// No email is ever sent to it. Must match LOGIN_DOMAIN in create_logins.py.
+const LOGIN_DOMAIN = "ubchockey.example.com";
+const toLoginEmail = name => name.includes("@") ? name.trim() : name.toLowerCase().replace(/[^a-z0-9]/g, "") + "@" + LOGIN_DOMAIN;
+const fromLoginEmail = email => (email || "").endsWith("@" + LOGIN_DOMAIN) ? email.split("@")[0] : email;
+
+const DEMO = new URLSearchParams(location.search).has("demo");
+
+/* ---------------------------------------------------------------- helpers */
+const $ = (s, el = document) => el.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const num = v => (v === null || v === undefined || v === "") ? null : Number(v);
+const sum = (rows, k) => { let t = 0, n = 0; for (const r of rows) { const v = num(r[k]); if (v !== null) { t += v; n++; } } return n ? t : null; };
+const tracked = (rows, k) => rows.filter(r => num(r[k]) !== null).length;
+const pct = (a, b) => (a === null || b === null || !b) ? null : 100 * a / b;
+const perGame = (rows, k) => { const n = tracked(rows, k); return n ? sum(rows, k) / n : null; };
+const mean = arr => { const v = arr.filter(x => x !== null && x !== undefined && !isNaN(x)); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+const POS = { F: "Forward", D: "Defence", G: "Goalie" };
+const POSPL = { F: "forwards", D: "defence" };
+const fmtDate = d => new Date(d + "T12:00:00").toLocaleDateString("en-CA", { month: "short", day: "numeric" });
+const mmss = mins => { if (mins === null) return "—"; const s = Math.round(mins * 60); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
+
+function fmt(v, unit, dp) {
+  if (v === null || v === undefined || isNaN(v)) return "—";
+  if (unit === "%") return v.toFixed(dp ?? 1) + "%";
+  if (unit === "time") return mmss(v);
+  if (unit === "signed") return (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(dp ?? 1);
+  return v.toFixed(dp ?? 1);
+}
+
+/* ------------------------------------------------- the stats players see */
+// Season (or selected-game) value for a set of a player's game rows.
+const METRICS = {
+  ff_pct: {
+    label: "Shot attempt share", short: "FF%", unit: "%",
+    info: "Of all unblocked shot attempts (both teams) while you were on the ice at even strength, the share UBC took. Above 50% means your team was controlling play.",
+    calc: r => pct(sum(r, "ff"), (sum(r, "ff") ?? 0) + (sum(r, "fa") ?? 0)),
+    sub: r => sum(r, "ff") === null ? "" : `${sum(r, "ff")} for · ${sum(r, "fa")} against`,
+  },
+  hdff_pct: {
+    label: "High-danger share", short: "HD FF%", unit: "%",
+    info: "Same as shot attempt share, but only counting attempts from the high-danger area (the slot / in front of the net).",
+    calc: r => pct(sum(r, "hd_ff"), (sum(r, "hd_ff") ?? 0) + (sum(r, "hd_fa") ?? 0)),
+    sub: r => sum(r, "hd_ff") === null ? "" : `${sum(r, "hd_ff")} for · ${sum(r, "hd_fa")} against`,
+  },
+  shots: {
+    label: "Shots per game", short: "Shots", unit: "",
+    info: "Shots you took per game (all strengths).",
+    calc: r => perGame(r, "shots"), sub: r => sum(r, "shots") === null ? "" : `${sum(r, "shots")} total · ${sum(r, "hd_shots") ?? 0} high-danger`,
+  },
+  shot_assists: {
+    label: "Shot assists per game", short: "Shot ast", unit: "",
+    info: "Passes you made that led directly to a teammate's shot.",
+    calc: r => perGame(r, "shot_assists"), sub: r => sum(r, "shot_assists") === null ? "" : `${sum(r, "shot_assists")} total`,
+  },
+  takeaway_diff: {
+    label: "Takeaways − turnovers", short: "TK−TO", unit: "signed",
+    info: "Per game: pucks you won back minus pucks you gave away. Positive is good.",
+    calc: r => perGame(r, "takeaway_diff"), sub: r => sum(r, "takeaways") === null ? "" : `${sum(r, "takeaways")} takeaways · ${sum(r, "turnovers")} turnovers`,
+  },
+  controlled_entry_pct: {
+    label: "Controlled zone entries", short: "Ctrl entry %", unit: "%",
+    info: "Of your offensive-zone entries, the share where you carried or passed the puck in with control (instead of dumping it).",
+    calc: r => pct(sum(r, "controlled_entries"), sum(r, "o_zone_entries")),
+    sub: r => sum(r, "o_zone_entries") === null ? "" : `${sum(r, "controlled_entries") ?? 0} of ${sum(r, "o_zone_entries")} entries`,
+  },
+  controlled_exit_pct: {
+    label: "Controlled zone exits", short: "Ctrl exit %", unit: "%",
+    info: "Of your exits from the defensive zone, the share where UBC kept possession (pass, skate, or chip-and-chase).",
+    calc: r => pct(sum(r, "controlled_exits"), sum(r, "d_zone_exits")),
+    sub: r => sum(r, "d_zone_exits") === null ? "" : `${sum(r, "controlled_exits") ?? 0} of ${sum(r, "d_zone_exits")} exits · ${sum(r, "failed_exits") ?? 0} failed`,
+  },
+  hits_given: {
+    label: "Hits per game", short: "Hits", unit: "",
+    info: "Body checks you delivered per game.",
+    calc: r => perGame(r, "hits_given"), sub: r => sum(r, "hits_given") === null ? "" : `${sum(r, "hits_given")} given · ${sum(r, "hits_taken") ?? 0} taken`,
+  },
+  fo_pct: {
+    label: "Faceoff win %", short: "FO%", unit: "%",
+    info: "Share of the faceoffs you took that you won.",
+    calc: r => pct(sum(r, "fo_won"), (sum(r, "fo_won") ?? 0) + (sum(r, "fo_lost") ?? 0)),
+    sub: r => `${sum(r, "fo_won") ?? 0} won · ${sum(r, "fo_lost") ?? 0} lost`,
+    showIf: r => ((sum(r, "fo_won") ?? 0) + (sum(r, "fo_lost") ?? 0)) > 0,
+  },
+  toi_minutes: {
+    label: "Ice time per game", short: "TOI", unit: "time",
+    info: "Average time on ice per game (minutes:seconds), in games where ice time was tracked.",
+    calc: r => perGame(r, "toi_minutes"), sub: r => tracked(r, "toi_minutes") ? `tracked in ${tracked(r, "toi_minutes")} game${tracked(r, "toi_minutes") === 1 ? "" : "s"}` : "",
+    showIf: r => tracked(r, "toi_minutes") > 0,
+  },
+};
+const TILE_ORDER = ["ff_pct", "hdff_pct", "shots", "shot_assists", "takeaway_diff", "controlled_entry_pct", "controlled_exit_pct", "hits_given", "fo_pct", "toi_minutes"];
+const TREND_ORDER = ["ff_pct", "hdff_pct", "shots", "shot_assists", "takeaway_diff", "controlled_entry_pct", "controlled_exit_pct", "fo_pct", "toi_minutes"];
+
+// Category explorer: friendly names for the raw stat categories.
+const CATS = {
+  fenwick: ["Shot attempts on ice", "Unblocked shot attempts for (FF) and against (FA) while you were on the ice at even strength."],
+  shots: ["Your shots", "Shots you took and shots you set up, split by how dangerous the location was."],
+  chance_type: ["How chances were created", "The type of play that created the scoring chances you were involved in."],
+  o_zone_entries: ["Offensive zone entries", "How you got the puck into the offensive zone, and what happened next."],
+  d_zone_exits: ["Defensive zone exits", "How you got the puck out of your own zone."],
+  d_zone_entry_defense: ["Defending your blue line", "When the other team tried to enter your zone against you: did you stop it, and what happened after?"],
+  transitions: ["Transition plays", "Moving the puck up ice through the neutral zone by skating or passing."],
+  turnovers_takeaways: ["Turnovers & takeaways", "Where on the ice you gave the puck away or won it back."],
+  o_zone_passes: ["Offensive zone passing", "Passes into or across the slot, and failed passes, in the offensive zone."],
+  pass_breakups: ["Pass breakups", "Breaking up the other team's passes, by zone."],
+  blocks: ["Blocked shots", "Shots you blocked, by zone."],
+  hits: ["Hits", "Hits given and taken."],
+  penalties: ["Penalties", "Penalties you drew vs. penalties you took."],
+  zone_starts: ["Zone starts", "Where your shifts started off a faceoff. More offensive-zone starts usually means easier chances."],
+};
+const DANGER = [["HD", "High danger", "--d-hd"], ["MD", "Medium danger", "--d-md"], ["LD", "Low danger", "--d-ld"]];
+
+/* ---------------------------------------------------------------- state */
+const S = {
+  staff: false, view: "player", playerId: null, game: "all", metric: "ff_pct", cat: null,
+  summary: [], games: [], teamAvg: [], detail: {}, faceoffs: {}, sort: { key: "ff_pct", dir: -1 },
+  myEmail: "",
+};
+let sb = null;
+
+/* ---------------------------------------------------------------- data */
+async function fetchAll(build) {
+  const size = 1000; let from = 0, out = [];
+  for (;;) {
+    const { data, error } = await build().range(from, from + size - 1);
+    if (error) throw error;
+    out = out.concat(data);
+    if (data.length < size) return out;
+    from += size;
+  }
+}
+
+async function loadCore() {
+  if (DEMO) { Object.assign(S, makeDemo()); return; }
+  const [summary, games] = await Promise.all([
+    fetchAll(() => sb.from("v_player_game_summary").select("*").order("game_date")),
+    fetchAll(() => sb.from("games").select("id, game_date, home_away, team_goals, opponent_goals, opponent:teams!games_opponent_id_fkey(short_name, name)").order("game_date")),
+  ]);
+  S.summary = summary;
+  S.games = games.map(g => ({ ...g, opp: g.opponent?.short_name ?? "?" }));
+  // Team averages: from the safe aggregate function if it's set up.
+  const { data: avg, error } = await sb.rpc("team_position_averages");
+  S.teamAvg = error ? [] : (avg || []);
+  const ids = new Set(summary.map(r => r.player_id));
+  S.staff = ids.size > 1;
+  if (!S.teamAvg.length && S.staff) S.teamAvg = teamAvgFromRows(summary); // staff can compute it locally
+}
+
+async function loadPlayerDetail(pid) {
+  if (S.detail[pid]) return;
+  if (DEMO) { S.detail[pid] = demoDetail(pid); S.faceoffs[pid] = demoFaceoffs(pid); return; }
+  const [detail, fos] = await Promise.all([
+    fetchAll(() => sb.from("v_player_game_stats").select("game_id, category, metric, metric_label, period, strength, danger, value").eq("player_id", pid)),
+    fetchAll(() => sb.from("v_faceoffs").select("game_id, opponent, opponent_player, opponent_jersey, result, count").eq("player_id", pid)),
+  ]);
+  S.detail[pid] = detail; S.faceoffs[pid] = fos;
+}
+
+function teamAvgFromRows(rows) {
+  const groups = {};
+  for (const r of rows) {
+    if (!["F", "D"].includes(r.position)) continue;
+    (groups[r.game_id + "|" + r.position] ||= []).push(r);
+  }
+  const keys = ["ff_pct", "hdff_pct", "shots", "shot_assists", "hits_given", "takeaway_diff", "controlled_entry_pct", "controlled_exit_pct", "fo_pct", "toi_minutes"];
+  return Object.values(groups).filter(g => g.length >= 3).map(g => {
+    const o = { game_id: g[0].game_id, position: g[0].position, players: g.length };
+    for (const k of keys) o[k] = mean(g.map(r => num(r[k])));
+    return o;
+  });
+}
+
+/* ---------------------------------------------------------------- views */
+const app = $("#app");
+
+function playerRows(pid, game = S.game) {
+  return S.summary.filter(r => r.player_id === pid && (game === "all" || r.game_id === game));
+}
+function playerInfo(pid) {
+  const rows = S.summary.filter(r => r.player_id === pid);
+  const last = rows[rows.length - 1] || {};
+  return { name: last.player ?? "Player", jersey: last.jersey_number, position: last.position, season: last.season, gp: new Set(rows.map(r => r.game_id)).size };
+}
+function avgFor(metric, position, gameIds) {
+  const v = S.teamAvg.filter(a => a.position === position && gameIds.includes(a.game_id)).map(a => num(a[metric]));
+  return mean(v);
+}
+function gameLabel(gid) {
+  const g = S.games.find(x => x.id === gid);
+  return g ? `${fmtDate(g.game_date)} · ${g.home_away === "away" ? "@" : "vs"} ${g.opp}` : "Game " + gid;
+}
+
+function render() {
+  $("#loading").classList.add("hidden");
+  app.classList.remove("hidden");
+  document.querySelectorAll("#staffTabs button").forEach(b => b.classList.toggle("on", b.dataset.view === S.view));
+  $("#playerPick").classList.toggle("hidden", !(S.staff && S.view === "player"));
+  if (S.view === "team") renderTeam(); else renderPlayer();
+}
+
+function filterChips(gameIds) {
+  const chips = [`<button class="chip ${S.game === "all" ? "on" : ""}" data-game="all">Whole season</button>`]
+    .concat(gameIds.map(id => `<button class="chip ${S.game === id ? "on" : ""}" data-game="${id}">${esc(gameLabel(id))}</button>`));
+  return `<div class="filters" role="group" aria-label="Choose games"><span class="lab">Show</span>${chips.join("")}</div>`;
+}
+function bindChips(root) {
+  root.querySelectorAll("[data-game]").forEach(b => b.onclick = () => { S.game = b.dataset.game === "all" ? "all" : Number(b.dataset.game); render(); });
+}
+
+/* ---- player page ---- */
+function renderPlayer() {
+  const pid = S.playerId;
+  const info = playerInfo(pid);
+  const allRows = playerRows(pid, "all");
+  const gameIds = [...new Set(allRows.map(r => r.game_id))];
+  if (S.game !== "all" && !gameIds.includes(S.game)) S.game = "all";
+  const rows = playerRows(pid);
+  const selIds = [...new Set(rows.map(r => r.game_id))];
+  const hasAvg = S.teamAvg.some(a => a.position === info.position);
+  const posWord = POSPL[info.position] || "team";
+
+  let html = "";
+  if (DEMO) html += `<div class="banner"><b>Demo mode.</b> These are made-up players and numbers so you can see the layout. Remove <code>?demo</code> from the address to use real data.</div>`;
+  html += `
+  <div class="phead">
+    <div class="jersey">${esc(info.jersey ?? "–")}</div>
+    <div>
+      <h1>${esc(info.name)}</h1>
+      <div class="meta">${esc(POS[info.position] || "")}${info.season ? " · " + esc(info.season) : ""} · ${info.gp} game${info.gp === 1 ? "" : "s"} tracked</div>
+    </div>
+  </div>
+  ${filterChips(gameIds)}
+
+  <div class="section">
+    <h2>${S.game === "all" ? "Season at a glance" : esc(gameLabel(S.game))}</h2>
+    <p class="lede">${hasAvg ? `Compared with the average for UBC ${posWord} in the same game${selIds.length === 1 ? "" : "s"}.` : "Tap the ⓘ on any stat to see what it means."}</p>
+    <div class="tiles">${TILE_ORDER.map(k => tileHTML(k, rows, info.position, selIds, hasAvg)).join("")}</div>
+  </div>
+
+  <div class="section card">
+    <div class="chart-head">
+      <div><h2>Game by game</h2><p class="lede" style="margin:0">${esc(METRICS[S.metric].info)}</p></div>
+      <div class="legend">
+        <span><span class="sw" style="border-color:var(--series-1)"></span>${esc(info.name)}</span>
+        ${hasAvg ? `<span><span class="sw" style="border-color:var(--ref);border-top-style:dashed"></span>Avg UBC ${posWord}</span>` : ""}
+      </div>
+    </div>
+    <div class="filters" style="margin-top:12px">${TREND_ORDER.filter(k => !METRICS[k].showIf || METRICS[k].showIf(allRows)).map(k =>
+      `<button class="chip ${S.metric === k ? "on" : ""}" data-metric="${k}">${esc(METRICS[k].short)}</button>`).join("")}</div>
+    <div class="chartbox" id="trend"></div>
+  </div>
+
+  <div class="section card">
+    <h2>Game log</h2>
+    <p class="lede">Every tracked game. Tap a row to focus the page on that game. “—” means it wasn't tracked that game.</p>
+    <div class="tablewrap">${gameLogHTML(allRows)}</div>
+  </div>
+
+  <div class="section two">
+    <div class="card" id="breakdown"><div class="empty">Loading details…</div></div>
+    <div class="card" id="faceoffs"><div class="empty">Loading faceoffs…</div></div>
+  </div>
+
+  <div class="section card">${glossaryHTML()}</div>`;
+  app.innerHTML = html;
+
+  bindChips(app);
+  app.querySelectorAll("[data-metric]").forEach(b => b.onclick = () => { S.metric = b.dataset.metric; render(); });
+  app.querySelectorAll("tr[data-row-game]").forEach(tr => tr.onclick = () => {
+    const g = Number(tr.dataset.rowGame); S.game = S.game === g ? "all" : g; render(); window.scrollTo({ top: 0, behavior: "smooth" });
+  });
+  drawTrend($("#trend"), allRows, info, hasAvg);
+
+  loadPlayerDetail(pid).then(() => {
+    if (S.playerId !== pid) return;
+    renderBreakdown(pid); renderFaceoffs(pid);
+  }).catch(e => {
+    $("#breakdown").innerHTML = `<div class="empty">Couldn't load details: ${esc(e.message)}</div>`;
+    $("#faceoffs").innerHTML = "";
+  });
+}
+
+function tileHTML(k, rows, position, gameIds, hasAvg) {
+  const m = METRICS[k];
+  if (m.showIf && !m.showIf(rows)) return "";
+  const v = m.calc(rows);
+  const sub = v === null ? "Not tracked in these games" : m.sub(rows);
+  let cmp = "";
+  if (hasAvg) {
+    const a = avgFor(k, position, gameIds);
+    if (a !== null && v !== null) {
+      const d = v - a;
+      const isPct = m.unit === "%";
+      const tiny = Math.abs(d) < (isPct ? 0.5 : (m.unit === "time" ? 0.25 : 0.05));
+      const cls = tiny ? "flat" : d > 0 ? "up" : "down";
+      const arrow = tiny ? "●" : d > 0 ? "▲" : "▼";
+      const word = tiny ? "about even with" : d > 0 ? "above" : "below";
+      const dtxt = m.unit === "time" ? mmss(Math.abs(d)) : isPct ? Math.abs(d).toFixed(1) + " pts" : Math.abs(d).toFixed(1);
+      cmp = `<div class="cmp"><span class="${cls}">${arrow} ${tiny ? "" : dtxt + " "}</span><span class="muted">${word} avg (${fmt(a, m.unit)})</span></div>`;
+    } else if (a === null) {
+      cmp = `<div class="cmp muted">No team average for these games</div>`;
+    }
+  }
+  return `<div class="card tile">
+    <div class="label"><span>${esc(m.label)}</span><button class="info" title="${esc(m.info)}" aria-label="${esc(m.info)}" onclick="alert(this.title)">i</button></div>
+    <div class="value">${fmt(v, m.unit)}</div>
+    <div class="sub">${esc(sub)}</div>${cmp}</div>`;
+}
+
+function gameLogHTML(rows) {
+  const c = (v, u, dp) => fmt(num(v), u, dp);
+  const pair = (a, b) => (num(a) === null && num(b) === null) ? "—" : `${num(a) ?? 0}–${num(b) ?? 0}`;
+  const body = rows.map(r => `<tr data-row-game="${r.game_id}" class="${S.game === r.game_id ? "sel" : ""}">
+    <td>${esc(gameLabel(r.game_id))}</td>
+    <td>${pair(r.ff, r.fa)}</td><td>${c(r.ff_pct, "%")}</td><td>${c(r.hdff_pct, "%")}</td>
+    <td>${c(r.shots, "", 0)}</td><td>${c(r.shot_assists, "", 0)}</td><td>${c(r.hits_given, "", 0)}</td>
+    <td>${pair(r.takeaways, r.turnovers)}</td>
+    <td>${num(r.o_zone_entries) === null ? "—" : `${num(r.controlled_entries) ?? 0}/${num(r.o_zone_entries)}`}</td>
+    <td>${num(r.d_zone_exits) === null ? "—" : `${num(r.controlled_exits) ?? 0}/${num(r.d_zone_exits)}`}</td>
+    <td>${(num(r.fo_won) || num(r.fo_lost)) ? `${num(r.fo_won)}–${num(r.fo_lost)}` : "—"}</td>
+    <td>${mmss(num(r.toi_minutes))}</td></tr>`).join("");
+  return `<table>
+    <thead><tr><th>Game</th><th title="Shot attempts for–against">FF–FA</th><th>FF%</th><th>HD FF%</th><th>Shots</th><th title="Shot assists">Shot ast</th><th>Hits</th><th title="Takeaways–turnovers">TK–TO</th><th title="Controlled / total entries">Entries</th><th title="Controlled / total exits">Exits</th><th>FO W–L</th><th>TOI</th></tr></thead>
+    <tbody>${body}</tbody></table>`;
+}
+
+/* ---- trend chart (SVG) ---- */
+function drawTrend(box, rows, info, hasAvg) {
+  const m = METRICS[S.metric];
+  const pts = rows.map(r => {
+    const one = [r];
+    let v = m.calc(one);
+    if (S.metric === "toi_minutes") v = num(r.toi_minutes);
+    const a = hasAvg ? avgFor(S.metric, info.position, [r.game_id]) : null;
+    return { gid: r.game_id, v, a };
+  });
+  if (!pts.some(p => p.v !== null)) { box.innerHTML = `<div class="empty">Not tracked in any game yet.</div>`; return; }
+
+  const W = Math.max(box.clientWidth, 300), H = 260, ml = 44, mr = 16, mt = 12, mb = 36;
+  const iw = W - ml - mr, ih = H - mt - mb;
+  const vals = pts.flatMap(p => [p.v, p.a]).filter(v => v !== null);
+  let lo, hi;
+  if (m.unit === "%") { lo = 0; hi = 100; }
+  else { lo = Math.min(0, ...vals); hi = Math.max(...vals); const span = niceStep((hi - lo) / 4 || 1); hi = Math.ceil(hi / span) * span || span; lo = Math.floor(lo / span) * span; }
+  const step = m.unit === "%" ? 25 : niceStep((hi - lo) / 4 || 1);
+  const n = pts.length;
+  const x = i => ml + (n === 1 ? iw / 2 : (i * iw) / (n - 1));
+  const y = v => mt + ih - ((v - lo) / (hi - lo || 1)) * ih;
+  const tickFmt = v => m.unit === "%" ? v + "%" : m.unit === "time" ? Math.round(v) + "m" : (Math.abs(v) < 10 && step < 1 ? v.toFixed(1) : String(Math.round(v * 10) / 10));
+
+  let g = "";
+  for (let t = lo; t <= hi + 1e-9; t += step) {
+    g += `<line x1="${ml}" x2="${W - mr}" y1="${y(t)}" y2="${y(t)}" stroke="var(${Math.abs(t) < 1e-9 ? "--axis" : "--grid"})" stroke-width="1"/>`;
+    g += `<text x="${ml - 8}" y="${y(t) + 4}" text-anchor="end">${tickFmt(t)}</text>`;
+  }
+  if (m.unit === "%") g += `<line x1="${ml}" x2="${W - mr}" y1="${y(50)}" y2="${y(50)}" stroke="var(--axis)" stroke-width="1"/>`;
+  pts.forEach((p, i) => {
+    const lab = gameLabel(p.gid).split(" · ");
+    g += `<text x="${x(i)}" y="${H - mb + 18}" text-anchor="middle">${esc(lab[0])}</text>`;
+    g += `<text x="${x(i)}" y="${H - mb + 32}" text-anchor="middle">${esc(lab[1] || "")}</text>`;
+  });
+  const path = key => {
+    let d = "", pen = false;
+    pts.forEach((p, i) => { if (p[key] === null) { pen = false; return; } d += (pen ? "L" : "M") + x(i) + "," + y(p[key]); pen = true; });
+    return d;
+  };
+  if (hasAvg) g += `<path d="${path("a")}" fill="none" stroke="var(--ref)" stroke-width="2" stroke-dasharray="5 4" stroke-linejoin="round"/>`;
+  g += `<path d="${path("v")}" fill="none" stroke="var(--series-1)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+  pts.forEach((p, i) => {
+    if (p.v !== null) g += `<circle cx="${x(i)}" cy="${y(p.v)}" r="4.5" fill="var(--series-1)" stroke="var(--surface)" stroke-width="2"/>`;
+  });
+  // direct label on the last real point
+  const li = pts.map(p => p.v !== null).lastIndexOf(true);
+  g += `<text x="${x(li)}" y="${y(pts[li].v) - 12}" text-anchor="middle" style="fill:var(--ink);font-weight:600">${fmt(pts[li].v, m.unit)}</text>`;
+  g += `<line id="xh" x1="0" x2="0" y1="${mt}" y2="${mt + ih}" stroke="var(--axis)" stroke-width="1" visibility="hidden"/>`;
+  const colW = n === 1 ? iw : iw / (n - 1);
+  pts.forEach((p, i) => g += `<rect data-i="${i}" x="${x(i) - colW / 2}" y="${mt}" width="${colW}" height="${ih + mb}" fill="transparent"/>`);
+
+  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="${esc(m.label)} by game">${g}</svg><div class="tooltip hidden"></div>`;
+  const tip = box.querySelector(".tooltip"), xh = box.querySelector("#xh");
+  box.querySelectorAll("rect[data-i]").forEach(r => {
+    r.onmouseenter = r.ontouchstart = () => {
+      const i = +r.dataset.i, p = pts[i];
+      xh.setAttribute("x1", x(i)); xh.setAttribute("x2", x(i)); xh.setAttribute("visibility", "visible");
+      tip.innerHTML = `<div class="t">${esc(gameLabel(p.gid))}</div>
+        <div class="r"><span>${esc(info.name)}</span><b>${fmt(p.v, m.unit)}</b></div>
+        ${hasAvg ? `<div class="r"><span class="muted">Avg UBC ${esc(POSPL[info.position] || "")}</span><span>${fmt(p.a, m.unit)}</span></div>` : ""}`;
+      tip.classList.remove("hidden");
+      const px = (x(i) / W) * box.clientWidth;
+      const right = px + 14 + tip.offsetWidth <= box.clientWidth;
+      tip.style.left = (right ? px + 14 : Math.max(px - 14 - tip.offsetWidth, 0)) + "px";
+      tip.style.top = "8px";
+    };
+    r.onmouseleave = () => { tip.classList.add("hidden"); xh.setAttribute("visibility", "hidden"); };
+  });
+}
+function niceStep(raw) {
+  const p = Math.pow(10, Math.floor(Math.log10(raw))); const f = raw / p;
+  return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * p;
+}
+
+/* ---- category breakdown ---- */
+function renderBreakdown(pid) {
+  const box = $("#breakdown");
+  const detail = S.detail[pid].filter(d => S.game === "all" || d.game_id === S.game);
+  const cats = Object.keys(CATS).filter(c => detail.some(d => d.category === c));
+  if (!cats.length) { box.innerHTML = `<h2>Breakdown</h2><div class="empty">No detailed stats for this selection.</div>`; return; }
+  if (!cats.includes(S.cat)) S.cat = cats.includes("o_zone_entries") ? "o_zone_entries" : cats[0];
+  const rows = detail.filter(d => d.category === S.cat);
+  const order = []; const by = {};
+  for (const d of rows) {
+    if (!by[d.metric]) { by[d.metric] = { label: d.metric_label || d.metric, total: 0, HD: 0, MD: 0, LD: 0 }; order.push(d.metric); }
+    const v = num(d.value) || 0; by[d.metric].total += v;
+    if (by[d.metric][d.danger] !== undefined) by[d.metric][d.danger] += v;
+  }
+  const split = rows.some(d => ["HD", "MD", "LD"].includes(d.danger));
+  const max = Math.max(1, ...order.map(k => by[k].total));
+  const bars = order.map(k => {
+    const b = by[k];
+    const segs = split
+      ? DANGER.map(([code, name, col]) => b[code] ? `<div class="bar-seg" title="${name}: ${b[code]}" style="width:${(b[code] / max) * 100}%;background:var(${col})"></div>` : "").join("")
+      : `<div class="bar-seg" style="width:${(b.total / max) * 100}%;background:var(--series-1)"></div>`;
+    return `<div class="bar-row" title="${esc(b.label)}: ${b.total}${split ? ` (HD ${b.HD} · MD ${b.MD} · LD ${b.LD})` : ""}">
+      <div class="bl">${esc(b.label)}</div><div class="bar-track">${b.total ? segs : ""}</div><div class="bv">${Math.round(b.total * 10) / 10}</div></div>`;
+  }).join("");
+  box.innerHTML = `<h2>Breakdown</h2>
+    <p class="lede">${S.game === "all" ? "Season totals" : "Totals for " + esc(gameLabel(S.game))}. Pick a part of your game.</p>
+    <div class="cat-list">${cats.map(c => `<button class="chip ${c === S.cat ? "on" : ""}" data-cat="${c}">${esc(CATS[c][0])}</button>`).join("")}</div>
+    <p class="muted small" style="margin:0 0 12px">${esc(CATS[S.cat][1])}</p>
+    ${split ? `<div class="legend" style="margin-bottom:10px">${DANGER.map(([, n, col]) => `<span><span class="sq" style="background:var(${col})"></span>${n}</span>`).join("")}</div>` : ""}
+    <div class="bars">${bars}</div>`;
+  box.querySelectorAll("[data-cat]").forEach(b => b.onclick = () => { S.cat = b.dataset.cat; renderBreakdown(pid); });
+}
+
+/* ---- faceoffs ---- */
+function renderFaceoffs(pid) {
+  const box = $("#faceoffs");
+  const fos = S.faceoffs[pid].filter(f => S.game === "all" || f.game_id === S.game);
+  const opp = {};
+  for (const f of fos) {
+    const key = `${f.opponent}|${f.opponent_player}|${f.opponent_jersey ?? ""}`;
+    opp[key] ||= { team: f.opponent, name: f.opponent_player, jersey: f.opponent_jersey, W: 0, L: 0 };
+    opp[key][f.result] += num(f.count) || 0;
+  }
+  const list = Object.values(opp).filter(o => o.W + o.L > 0).sort((a, b) => (b.W + b.L) - (a.W + a.L));
+  const W = list.reduce((t, o) => t + o.W, 0), L = list.reduce((t, o) => t + o.L, 0);
+  if (!list.length) { box.innerHTML = `<h2>Faceoffs</h2><div class="empty">No faceoffs taken${S.game === "all" ? " yet" : " in this game"}.</div>`; return; }
+  box.innerHTML = `<h2>Faceoffs</h2>
+    <p class="lede">${W} won, ${L} lost (${fmt(pct(W, W + L), "%")}). Who you faced:</p>
+    <div class="tablewrap"><table><thead><tr><th>Opponent</th><th>Won</th><th>Lost</th><th>Win %</th></tr></thead>
+    <tbody>${list.map(o => `<tr style="cursor:default"><td>${esc(o.team)} ${o.jersey ? "#" + esc(o.jersey) + " " : ""}${esc(o.name)}</td><td>${o.W}</td><td>${o.L}</td><td>${fmt(pct(o.W, o.W + o.L), "%", 0)}</td></tr>`).join("")}</tbody></table></div>`;
+}
+
+/* ---- team page (staff only) ---- */
+const TEAM_COLS = [
+  ["gp", "GP", ""], ["ff_pct", "FF%", "%"], ["hdff_pct", "HD FF%", "%"], ["shots", "Shots/GP", ""], ["shot_assists", "Shot ast/GP", ""],
+  ["takeaway_diff", "TK−TO/GP", "signed"], ["controlled_entry_pct", "Ctrl entry %", "%"], ["controlled_exit_pct", "Ctrl exit %", "%"],
+  ["hits_given", "Hits/GP", ""], ["fo_pct", "FO%", "%"], ["toi_minutes", "TOI/GP", "time"],
+];
+function renderTeam() {
+  const gameIds = S.games.map(g => g.id).filter(id => S.summary.some(r => r.game_id === id));
+  if (S.game !== "all" && !gameIds.includes(S.game)) S.game = "all";
+  const rows = S.summary.filter(r => S.game === "all" || r.game_id === S.game);
+  const ids = [...new Set(rows.map(r => r.player_id))];
+  const players = ids.map(pid => {
+    const pr = rows.filter(r => r.player_id === pid); const inf = playerInfo(pid);
+    const o = { pid, name: inf.name, jersey: inf.jersey, position: inf.position, gp: new Set(pr.map(r => r.game_id)).size };
+    for (const [k] of TEAM_COLS) if (k !== "gp") { const m = METRICS[k]; o[k] = (m.showIf && !m.showIf(pr)) ? null : m.calc(pr); }
+    return o;
+  });
+  const { key, dir } = S.sort;
+  players.sort((a, b) => {
+    const av = a[key], bv = b[key];
+    if (key === "name" || key === "position") return dir * String(av).localeCompare(String(bv));
+    if (av === null && bv === null) return 0; if (av === null) return 1; if (bv === null) return -1;
+    return dir * (av - bv);
+  });
+  const arr = k => key === k ? `<span class="arr">${dir > 0 ? "▲" : "▼"}</span>` : "";
+  app.innerHTML = `
+    ${DEMO ? `<div class="banner"><b>Demo mode.</b> Made-up players and numbers.</div>` : ""}
+    <div class="phead"><div><h1>Team overview</h1><div class="meta">Staff view · ${players.length} players · tap a player to open their page</div></div></div>
+    ${filterChips(gameIds)}
+    <div class="section card"><div class="tablewrap"><table>
+      <thead><tr>
+        <th class="l sortable" data-sort="name">Player${arr("name")}</th>
+        <th class="sortable" data-sort="jersey">#${arr("jersey")}</th>
+        <th class="l sortable" data-sort="position">Pos${arr("position")}</th>
+        ${TEAM_COLS.map(([k, l]) => `<th class="sortable" data-sort="${k}">${l}${arr(k)}</th>`).join("")}
+      </tr></thead>
+      <tbody>${players.map(p => `<tr data-pid="${p.pid}"><td>${esc(p.name)}</td><td>${esc(p.jersey ?? "")}</td><td class="l">${esc(p.position ?? "")}</td>
+        ${TEAM_COLS.map(([k, , u]) => `<td>${k === "gp" ? p.gp : fmt(p[k], u)}</td>`).join("")}</tr>`).join("")}</tbody>
+    </table></div></div>`;
+  bindChips(app);
+  app.querySelectorAll("th[data-sort]").forEach(th => th.onclick = () => {
+    const k = th.dataset.sort; S.sort = { key: k, dir: S.sort.key === k ? -S.sort.dir : (["name", "position", "jersey"].includes(k) ? 1 : -1) }; render();
+  });
+  app.querySelectorAll("tr[data-pid]").forEach(tr => tr.onclick = () => {
+    S.playerId = Number(tr.dataset.pid); $("#playerPick").value = S.playerId; S.view = "player"; render(); window.scrollTo(0, 0);
+  });
+}
+
+function glossaryHTML() {
+  const items = TILE_ORDER.map(k => `<dt>${esc(METRICS[k].label)}</dt><dd>${esc(METRICS[k].info)}</dd>`).join("") +
+    `<dt>High / medium / low danger</dt><dd>Where on the ice a shot or chance came from. High danger is the slot right in front of the net, where most goals are scored.</dd>
+     <dt>Even strength</dt><dd>5-on-5 play, not on the power play or penalty kill.</dd>
+     <dt>“—”</dt><dd>That stat wasn't tracked in that game, which is different from zero.</dd>`;
+  return `<details class="glossary"><summary>What do these stats mean?</summary><dl>${items}</dl></details>`;
+}
+
+/* ---------------------------------------------------------------- boot */
+function showLogin(msg = "") {
+  $("#loading").classList.add("hidden"); app.classList.add("hidden");
+  $("#loginView").classList.remove("hidden");
+  ["#signOut", "#pwBtn", "#playerPick", "#staffTabs"].forEach(s => $(s).classList.add("hidden"));
+  $("#loginErr").textContent = msg;
+}
+
+async function start() {
+  $("#loginView").classList.add("hidden"); $("#loading").classList.remove("hidden");
+  try { await loadCore(); }
+  catch (e) { showLogin("Couldn't load stats: " + e.message); return; }
+  $("#signOut").classList.remove("hidden");
+  if (!DEMO) $("#pwBtn").classList.remove("hidden");
+
+  if (!S.summary.length) {
+    $("#loading").classList.add("hidden"); app.classList.remove("hidden");
+    app.innerHTML = `<div class="card" style="max-width:520px;margin:40px auto">
+      <h2 style="margin-top:0">You're signed in, but no stats are connected to this account yet</h2>
+      <p class="muted">Signed in as <b>${esc(S.myEmail)}</b>. Ask a coach to check your login is linked to your player profile, then sign out and back in.</p></div>`;
+    return;
+  }
+  const ids = [...new Set(S.summary.map(r => r.player_id))];
+  if (S.staff) {
+    const pick = $("#playerPick");
+    const opts = ids.map(id => playerInfo(id)).map((p, i) => ({ id: ids[i], ...p })).sort((a, b) => a.name.localeCompare(b.name));
+    pick.innerHTML = opts.map(p => `<option value="${p.id}">${esc(p.name)}${p.jersey != null ? " #" + esc(p.jersey) : ""}</option>`).join("");
+    pick.onchange = () => { S.playerId = Number(pick.value); render(); };
+    $("#staffTabs").classList.remove("hidden");
+    S.playerId = opts[0].id; pick.value = S.playerId;
+    S.view = DEMO ? "player" : "team";
+  } else {
+    S.playerId = ids[0];
+  }
+  render();
+}
+
+window.addEventListener("resize", (() => { let t; return () => { clearTimeout(t); t = setTimeout(() => { if (!app.classList.contains("hidden") && S.playerId) render(); }, 150); }; })());
+document.querySelectorAll("#staffTabs button").forEach(b => b.onclick = () => { S.view = b.dataset.view; render(); });
+
+$("#loginForm").onsubmit = async e => {
+  e.preventDefault();
+  const btn = $("#loginBtn"); btn.disabled = true; $("#loginErr").textContent = "";
+  const { data, error } = await sb.auth.signInWithPassword({ email: toLoginEmail($("#email").value), password: $("#password").value });
+  btn.disabled = false;
+  if (error) { $("#loginErr").textContent = error.message === "Invalid login credentials" ? "That login name and password don't match. Check with your coach if you're stuck." : error.message; return; }
+  S.myEmail = fromLoginEmail(data.user.email); start();
+};
+$("#signOut").onclick = async () => { if (DEMO) { location.href = location.pathname; return; } await sb.auth.signOut(); location.reload(); };
+$("#pwBtn").onclick = () => { $("#pwErr").textContent = ""; $("#pwForm").reset(); $("#pwDialog").showModal(); };
+$("#pwCancel").onclick = () => $("#pwDialog").close();
+$("#pwForm").onsubmit = async e => {
+  e.preventDefault();
+  if ($("#pw1").value !== $("#pw2").value) { $("#pwErr").textContent = "Passwords don't match."; return; }
+  const { error } = await sb.auth.updateUser({ password: $("#pw1").value });
+  if (error) { $("#pwErr").textContent = error.message; return; }
+  $("#pwDialog").close(); alert("Password updated.");
+};
+
+(async () => {
+  if (DEMO) { start(); return; }
+  if (!window.supabase) { showLogin("Couldn't reach the login service. Check your internet connection and reload."); return; }
+  sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+  const { data } = await sb.auth.getSession();
+  if (data.session) { S.myEmail = fromLoginEmail(data.session.user.email); start(); } else showLogin();
+})();
+
+/* =====================================================================
+   DEMO DATA: made-up players, used only when the address ends in ?demo
+   ===================================================================== */
+function makeDemo() {
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const ri = (a, b) => Math.floor(a + rnd() * (b - a + 1));
+  const games = [
+    { id: 1, game_date: "2026-10-17", home_away: "home", opp: "TWU" }, { id: 2, game_date: "2026-10-30", home_away: "away", opp: "SSK" },
+    { id: 3, game_date: "2026-10-31", home_away: "away", opp: "SSK" }, { id: 4, game_date: "2026-11-13", home_away: "home", opp: "ALB" },
+    { id: 5, game_date: "2026-11-20", home_away: "home", opp: "REG" },
+  ];
+  const names = [["Avery Demo", 9, "F"], ["Jordan Sample", 17, "F"], ["Casey Example", 21, "F"], ["Riley Test", 11, "F"], ["Morgan Mock", 14, "F"], ["Quinn Placeholder", 27, "F"],
+    ["Taylor Fake", 4, "D"], ["Drew Pretend", 6, "D"], ["Jamie Standin", 44, "D"], ["Sam Fictional", 2, "D"]];
+  const summary = [];
+  names.forEach(([name, jersey, pos], pi) => games.forEach(g => {
+    const full = g.id !== 5; // last game: only shot attempts + faceoffs, like real partial tracking
+    const ff = ri(3, 13), fa = ri(2, 11), hdff = ri(0, 5), hdfa = ri(0, 4);
+    const ent = full ? ri(0, 6) : null, cent = ent === null ? null : ri(0, ent);
+    const ex = full ? ri(0, 6) : null, cex = ex === null ? null : ri(0, ex);
+    const tk = full ? ri(0, 5) : null, to = full ? ri(0, 4) : null;
+    const fw = pos === "F" && pi % 3 === 0 ? ri(3, 12) : 0, fl = fw ? ri(3, 11) : 0;
+    summary.push({
+      game_id: g.id, game_date: g.game_date, season: "2026-27", opponent: g.opp, player_id: pi + 1, player: name, jersey_number: jersey, position: pos,
+      ff, fa, ff_pct: (100 * ff / (ff + fa)).toFixed(1), hd_ff: hdff, hd_fa: hdfa, hdff_pct: hdff + hdfa ? (100 * hdff / (hdff + hdfa)).toFixed(1) : null,
+      shots: full ? ri(0, 5) : null, hd_shots: full ? ri(0, 2) : null, shot_assists: full ? ri(0, 3) : null,
+      hits_given: full ? ri(0, 5) : null, hits_taken: full ? ri(0, 4) : null,
+      fo_won: fw, fo_lost: fl, fo_pct: fw + fl ? (100 * fw / (fw + fl)).toFixed(1) : null,
+      o_zone_entries: ent, controlled_entries: cent, controlled_entry_pct: ent ? (100 * cent / ent).toFixed(1) : null,
+      d_zone_exits: ex, controlled_exits: cex, failed_exits: ex === null ? null : ri(0, 2), controlled_exit_pct: ex ? (100 * cex / ex).toFixed(1) : null,
+      takeaways: tk, turnovers: to, takeaway_diff: tk === null ? null : tk - to,
+      toi_minutes: g.id <= 2 ? (pos === "D" ? 17 + rnd() * 6 : 12 + rnd() * 5).toFixed(1) : null,
+    });
+  }));
+  for (const r of summary) for (const k of Object.keys(r)) if (typeof r[k] === "number" && !["game_id", "player_id", "jersey_number"].includes(k)) r[k] = String(r[k]);
+  return { summary, games, teamAvg: teamAvgFromRows(summary), staff: true, myEmail: "demo" };
+}
+function demoDetail(pid) {
+  let seed = 100 + pid; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647; const ri = (a, b) => Math.floor(a + rnd() * (b - a + 1));
+  const spec = {
+    o_zone_entries: ["Controlled to possession", "Controlled to shot", "Controlled to turnover", "Uncontrolled to possession", "Uncontrolled to shot", "Uncontrolled to turnover", "Turnover at blue / offside"],
+    d_zone_exits: ["Controlled pass", "Controlled skate", "Controlled chip & chase", "Uncontrolled to N zone", "Uncontrolled to O zone", "Uncontrolled to icing", "Failed"],
+    turnovers_takeaways: ["Takeaways O zone", "Takeaways N zone", "Takeaways D zone", "Turnovers O zone", "Turnovers N zone", "Turnovers D zone"],
+    hits: ["Given", "Taken"], penalties: ["Drawn (minor)", "Taken (minor)"], zone_starts: ["O zone", "N zone", "D zone"],
+  };
+  const out = [];
+  for (let g = 1; g <= 4; g++) {
+    for (const [cat, labels] of Object.entries(spec)) labels.forEach((l, i) => out.push({ game_id: g, category: cat, metric: cat + i, metric_label: l, danger: "all", value: ri(0, 3) }));
+    ["Shots", "Shot assists"].forEach((l, i) => ["HD", "MD", "LD"].forEach(d => out.push({ game_id: g, category: "shots", metric: "s" + i, metric_label: l, danger: d, value: ri(0, 2) })));
+    ["Rush", "Cycle", "Forecheck", "Rebound", "Faceoff", "Broken play"].forEach((l, i) => ["HD", "MD", "LD"].forEach(d => out.push({ game_id: g, category: "chance_type", metric: "c" + i, metric_label: l, danger: d, value: ri(0, 2) })));
+  }
+  return out;
+}
+function demoFaceoffs(pid) {
+  const r = S.summary.filter(x => x.player_id === pid && Number(x.fo_won) + Number(x.fo_lost) > 0);
+  return r.flatMap(x => [
+    { game_id: x.game_id, opponent: x.opponent, opponent_player: "Opponent A", opponent_jersey: 12, result: "W", count: Math.ceil(x.fo_won / 2) },
+    { game_id: x.game_id, opponent: x.opponent, opponent_player: "Opponent A", opponent_jersey: 12, result: "L", count: Math.ceil(x.fo_lost / 2) },
+    { game_id: x.game_id, opponent: x.opponent, opponent_player: "Opponent B", opponent_jersey: 19, result: "W", count: Math.floor(x.fo_won / 2) },
+    { game_id: x.game_id, opponent: x.opponent, opponent_player: "Opponent B", opponent_jersey: 19, result: "L", count: Math.floor(x.fo_lost / 2) },
+  ]);
+}
+</script>
+</body>
+</html>
